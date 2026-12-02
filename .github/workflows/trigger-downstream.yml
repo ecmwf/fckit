@@ -61,6 +61,7 @@ jobs:
     outputs:
       run: ${{ steps.gate.outputs.run }}
       depth: ${{ steps.gate.outputs.depth }}
+      quarantined: ${{ steps.gate.outputs.quarantined }}
     steps:
       - name: Check the downstream-CI label
         id: gate
@@ -105,8 +106,12 @@ jobs:
     outputs:
       atlas: ${{ steps.r-atlas.outcome == 'success' && steps.r-atlas.outputs.json || '' }}
       atlas-ref: ${{ steps.r-atlas.outcome == 'success' && steps.r-atlas.outputs.own-sha || '' }}
+      atlas_orca: ${{ steps.r-atlas_orca.outcome == 'success' && steps.r-atlas_orca.outputs.json || '' }}
+      atlas_orca-ref: ${{ steps.r-atlas_orca.outcome == 'success' && steps.r-atlas_orca.outputs.own-sha || '' }}
       mir: ${{ steps.r-mir.outcome == 'success' && steps.r-mir.outputs.json || '' }}
       mir-ref: ${{ steps.r-mir.outcome == 'success' && steps.r-mir.outputs.own-sha || '' }}
+      multio: ${{ steps.r-multio.outcome == 'success' && steps.r-multio.outputs.json || '' }}
+      multio-ref: ${{ steps.r-multio.outcome == 'success' && steps.r-multio.outputs.own-sha || '' }}
       pins: ${{ steps.pins.outputs.pins }}
       dispatch-plans: ${{ steps.plans.outputs.dispatch-plans }}
     steps:
@@ -115,7 +120,7 @@ jobs:
         with:
           client-id: ${{ vars.CI_READER_APP_CLIENT_ID }}
           private-key: ${{ secrets.CI_READER_APP_PRIVATE_KEY }}
-          repositories: atlas,ecbuild,eccodes,eckit,fckit,mir,stack-dependencies
+          repositories: atlas,atlas-orca,ecbuild,eccodes,eckit,fckit,fdb,metkit,mir,multio,stack-dependencies
           permissions: contents:read actions:read
       - name: Pin the commits the upstream's CI resolved
         env:
@@ -161,6 +166,44 @@ jobs:
         run: 'echo "PINS=${R_PINS}" >> "$GITHUB_ENV"
 
           echo "EXPECTED=${EXPECTED} ${R_ARTIFACTS}" >> "$GITHUB_ENV"'
+      - id: pick-atlas_orca
+        if: (needs['label-gate'].outputs.depth == 'all' || needs['label-gate'].outputs.depth >= 2)
+        uses: ecmwf/ci-infrastructure/actions/pick-ref@main
+        with:
+          repo: ecmwf/atlas-orca
+          try-branch: ${{ needs.context.outputs.head-branch }}
+          fallback-ref: develop
+          token: ${{ steps.mint.outputs.token }}
+      - if: (needs['label-gate'].outputs.depth == 'all' || needs['label-gate'].outputs.depth >= 2)
+        uses: actions/checkout@v6
+        with:
+          repository: ecmwf/atlas-orca
+          ref: ${{ steps.pick-atlas_orca.outputs.ref }}
+          token: ${{ steps.mint.outputs.token }}
+          persist-credentials: false
+          path: .downstream/atlas-orca
+          sparse-checkout: .ci
+      - name: Resolve atlas-orca
+        id: r-atlas_orca
+        if: (needs['label-gate'].outputs.depth == 'all' || needs['label-gate'].outputs.depth >= 2)
+        continue-on-error: true
+        uses: ecmwf/ci-infrastructure/actions/resolve-deps@main
+        with:
+          manifest: .downstream/atlas-orca/.ci/manifest.toml
+          current-branch: ${{ steps.pick-atlas_orca.outputs.ref }}
+          pin: ${{ env.PINS }}
+          expected-artifacts: ${{ env.EXPECTED }}
+          matrix: build
+          token: ${{ steps.mint.outputs.token }}
+          rebuild-missing: 'true'
+      - name: Carry atlas-orca's commits to the next consumer
+        if: steps.r-atlas_orca.outcome == 'success'
+        env:
+          R_PINS: ${{ steps.r-atlas_orca.outputs.pins }}
+          R_ARTIFACTS: ${{ steps.r-atlas_orca.outputs.artifacts }}
+        run: 'echo "PINS=${R_PINS}" >> "$GITHUB_ENV"
+
+          echo "EXPECTED=${EXPECTED} ${R_ARTIFACTS}" >> "$GITHUB_ENV"'
       - id: pick-mir
         if: (needs['label-gate'].outputs.depth == 'all' || needs['label-gate'].outputs.depth >= 2)
         uses: ecmwf/ci-infrastructure/actions/pick-ref@main
@@ -188,7 +231,7 @@ jobs:
           current-branch: ${{ steps.pick-mir.outputs.ref }}
           pin: ${{ env.PINS }}
           expected-artifacts: ${{ env.EXPECTED }}
-          matrix: build
+          matrix: build,python
           token: ${{ steps.mint.outputs.token }}
           rebuild-missing: 'true'
       - name: Carry mir's commits to the next consumer
@@ -199,13 +242,53 @@ jobs:
         run: 'echo "PINS=${R_PINS}" >> "$GITHUB_ENV"
 
           echo "EXPECTED=${EXPECTED} ${R_ARTIFACTS}" >> "$GITHUB_ENV"'
+      - id: pick-multio
+        if: (needs['label-gate'].outputs.depth == 'all' || needs['label-gate'].outputs.depth >= 3)
+        uses: ecmwf/ci-infrastructure/actions/pick-ref@main
+        with:
+          repo: ecmwf/multio
+          try-branch: ${{ needs.context.outputs.head-branch }}
+          fallback-ref: develop
+          token: ${{ steps.mint.outputs.token }}
+      - if: (needs['label-gate'].outputs.depth == 'all' || needs['label-gate'].outputs.depth >= 3)
+        uses: actions/checkout@v6
+        with:
+          repository: ecmwf/multio
+          ref: ${{ steps.pick-multio.outputs.ref }}
+          token: ${{ steps.mint.outputs.token }}
+          persist-credentials: false
+          path: .downstream/multio
+          sparse-checkout: .ci
+      - name: Resolve multio
+        id: r-multio
+        if: (needs['label-gate'].outputs.depth == 'all' || needs['label-gate'].outputs.depth >= 3)
+        continue-on-error: true
+        uses: ecmwf/ci-infrastructure/actions/resolve-deps@main
+        with:
+          manifest: .downstream/multio/.ci/manifest.toml
+          current-branch: ${{ steps.pick-multio.outputs.ref }}
+          pin: ${{ env.PINS }}
+          expected-artifacts: ${{ env.EXPECTED }}
+          matrix: build,python
+          token: ${{ steps.mint.outputs.token }}
+          rebuild-missing: 'true'
+      - name: Carry multio's commits to the next consumer
+        if: steps.r-multio.outcome == 'success'
+        env:
+          R_PINS: ${{ steps.r-multio.outputs.pins }}
+          R_ARTIFACTS: ${{ steps.r-multio.outputs.artifacts }}
+        run: 'echo "PINS=${R_PINS}" >> "$GITHUB_ENV"
+
+          echo "EXPECTED=${EXPECTED} ${R_ARTIFACTS}" >> "$GITHUB_ENV"'
       - id: pins
         run: echo "pins=${PINS}" >> "$GITHUB_OUTPUT"
       - id: plans
         env:
           PLANS_0: ${{ steps.r-atlas.outputs.dispatch-plans || '[]' }}
-          PLANS_1: ${{ steps.r-mir.outputs.dispatch-plans || '[]' }}
-        run: 'plans=$(printf ''%s\n'' "${PLANS_0}" "${PLANS_1}" | jq -cs ''add // []'')
+          PLANS_1: ${{ steps.r-atlas_orca.outputs.dispatch-plans || '[]' }}
+          PLANS_2: ${{ steps.r-mir.outputs.dispatch-plans || '[]' }}
+          PLANS_3: ${{ steps.r-multio.outputs.dispatch-plans || '[]' }}
+        run: 'plans=$(printf ''%s\n'' "${PLANS_0}" "${PLANS_1}" "${PLANS_2}" "${PLANS_3}" | jq -cs ''add // []'')
 
           echo "dispatch-plans=${plans}" >> "$GITHUB_OUTPUT"'
 
@@ -217,7 +300,7 @@ jobs:
         uses: ecmwf/ci-infrastructure/actions/dispatch-producers@main
         with:
           dispatch-plans: ${{ needs.resolve.outputs.dispatch-plans }}
-          repositories: atlas,ecbuild,eccodes,eckit,fckit,mir,stack-dependencies
+          repositories: atlas,atlas-orca,ecbuild,eccodes,eckit,fckit,fdb,metkit,mir,multio,stack-dependencies
           client-id: ${{ vars.CI_DISPATCHER_APP_CLIENT_ID }}
           app-private-key: ${{ secrets.CI_DISPATCHER_APP_PRIVATE_KEY }}
     if: ${{ needs['label-gate'].outputs.run == 'true' }}
@@ -261,8 +344,11 @@ jobs:
   atlas:
     name: atlas
     needs: [ci-approval, context, label-gate, validate, resolve, rebuild-producers]
-    if: ${{ (!cancelled() && !failure() && needs['validate'].result == 'success' && needs['resolve'].result == 'success') && needs['label-gate'].outputs.run == 'true' && (needs['label-gate'].outputs.depth == 'all' || needs['label-gate'].outputs.depth >= 1) }}
+    if: ${{ (!cancelled() && !failure() && needs['validate'].result == 'success' && needs['resolve'].result == 'success') && needs['label-gate'].outputs.run == 'true' && (needs['label-gate'].outputs.depth == 'all' || needs['label-gate'].outputs.depth >= 1) && !contains(needs['label-gate'].outputs.quarantined, ',atlas,') }}
     uses: ecmwf/atlas/.github/workflows/cross-repo-trigger.yml@develop
+    permissions:
+      actions: read
+      contents: read
     with:
       from-repo: ${{ github.repository }}
       from-sha: ${{ needs.context.outputs.head-sha }}
@@ -274,11 +360,33 @@ jobs:
       resolved-ref: ${{ needs.resolve.outputs.atlas-ref }}
     secrets: inherit
 
+  atlas_orca:
+    name: atlas-orca
+    needs: [ci-approval, context, label-gate, validate, resolve, rebuild-producers, atlas]
+    if: ${{ (!cancelled() && !failure() && needs['validate'].result == 'success' && needs['resolve'].result == 'success' && needs['atlas'].result == 'success') && needs['label-gate'].outputs.run == 'true' && (needs['label-gate'].outputs.depth == 'all' || needs['label-gate'].outputs.depth >= 2) && !contains(needs['label-gate'].outputs.quarantined, ',atlas-orca,') }}
+    uses: ecmwf/atlas-orca/.github/workflows/cross-repo-trigger.yml@develop
+    permissions:
+      actions: read
+      contents: read
+    with:
+      from-repo: ${{ github.repository }}
+      from-sha: ${{ needs.context.outputs.head-sha }}
+      from-jobs: '["fckit/build"]'
+      branch: ${{ needs.context.outputs.head-branch }}
+      fallback-ref: develop
+      pin: ${{ needs.resolve.outputs.pins }}
+      resolved: ${{ needs.resolve.outputs.atlas_orca }}
+      resolved-ref: ${{ needs.resolve.outputs.atlas_orca-ref }}
+    secrets: inherit
+
   mir:
     name: mir
     needs: [ci-approval, context, label-gate, validate, resolve, rebuild-producers, atlas]
-    if: ${{ (!cancelled() && !failure() && needs['validate'].result == 'success' && needs['resolve'].result == 'success' && needs['atlas'].result == 'success') && needs['label-gate'].outputs.run == 'true' && (needs['label-gate'].outputs.depth == 'all' || needs['label-gate'].outputs.depth >= 2) }}
+    if: ${{ (!cancelled() && !failure() && needs['validate'].result == 'success' && needs['resolve'].result == 'success' && needs['atlas'].result == 'success') && needs['label-gate'].outputs.run == 'true' && (needs['label-gate'].outputs.depth == 'all' || needs['label-gate'].outputs.depth >= 2) && !contains(needs['label-gate'].outputs.quarantined, ',mir,') }}
     uses: ecmwf/mir/.github/workflows/cross-repo-trigger.yml@develop
+    permissions:
+      actions: read
+      contents: read
     with:
       from-repo: ${{ github.repository }}
       from-sha: ${{ needs.context.outputs.head-sha }}
@@ -290,8 +398,35 @@ jobs:
       resolved-ref: ${{ needs.resolve.outputs.mir-ref }}
     secrets: inherit
 
+  multio:
+    name: multio
+    needs:
+      - ci-approval
+      - context
+      - label-gate
+      - validate
+      - resolve
+      - rebuild-producers
+      - atlas
+      - atlas_orca
+    if: ${{ (!cancelled() && !failure() && needs['validate'].result == 'success' && needs['resolve'].result == 'success' && needs['atlas'].result == 'success' && needs['atlas_orca'].result == 'success') && needs['label-gate'].outputs.run == 'true' && (needs['label-gate'].outputs.depth == 'all' || needs['label-gate'].outputs.depth >= 3) && !contains(needs['label-gate'].outputs.quarantined, ',multio,') }}
+    uses: ecmwf/multio/.github/workflows/cross-repo-trigger.yml@develop
+    permissions:
+      actions: read
+      contents: read
+    with:
+      from-repo: ${{ github.repository }}
+      from-sha: ${{ needs.context.outputs.head-sha }}
+      from-jobs: '["fckit/build"]'
+      branch: ${{ needs.context.outputs.head-branch }}
+      fallback-ref: develop
+      pin: ${{ needs.resolve.outputs.pins }}
+      resolved: ${{ needs.resolve.outputs.multio }}
+      resolved-ref: ${{ needs.resolve.outputs.multio-ref }}
+    secrets: inherit
+
   report-result:
-    needs: [ci-approval, context, label-gate, validate, atlas, mir]
+    needs: [ci-approval, context, label-gate, validate, atlas, atlas_orca, mir, multio]
     if: ${{ (always() && needs.context.outputs.ci-conclusion == 'success') && needs['label-gate'].outputs.run == 'true' }}
     runs-on: ubuntu-latest
     permissions:
@@ -302,7 +437,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           state=success
-          for r in ${{ needs.validate.result }} ${{ needs.atlas.result }} ${{ needs.mir.result }}; do
+          for r in ${{ needs.validate.result }} ${{ needs.atlas.result }} ${{ needs.atlas_orca.result }} ${{ needs.mir.result }} ${{ needs.multio.result }}; do
             if [ "$r" = failure ] || [ "$r" = cancelled ]; then
               state=failure
             fi
