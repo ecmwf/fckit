@@ -160,5 +160,13 @@ triggers = ["upstream-change", "rebuild-request"]
 # triggers = ["upstream-change", "rebuild-request"]
 
 [[trigger-downstream]]
+repo = "ecmwf/infero"
+ref = "develop"
+
+[[trigger-downstream]]
+repo = "ecmwf/plume"
+ref = "develop"
+
+[[trigger-downstream]]
 repo = "ecmwf/atlas"
 ref = "develop"
